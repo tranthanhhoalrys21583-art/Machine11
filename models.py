@@ -138,6 +138,7 @@ class InspectionResult(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     record_id = db.Column(db.Integer, db.ForeignKey('inspection_record.id'), nullable=False)
     criteria_id = db.Column(db.Integer, db.ForeignKey('inspection_criteria.id'), nullable=False)
+    equipment_code = db.Column(db.String(100))  # Mã thiết bị
     actual_issue = db.Column(db.Text)  # Ghi chép thực tế vấn đề
     root_cause = db.Column(db.Text)    # Nguyên nhân
     countermeasure = db.Column(db.Text)  # Đối sách

@@ -338,6 +338,9 @@ def submit_inspection():
     db.session.add(inspection_record)
     db.session.flush()  # To get the ID
 
+    # Lấy mã thiết bị từ form
+    equipment_code_input = request.form.get('equipment_code_input', '')
+
     # Lưu từng tiêu chí đánh giá - lấy từ evaluation_before hoặc evaluation_after
     criteria_ids = [
         key.split('_', 2)[2] for key in request.form.keys()
@@ -352,6 +355,7 @@ def submit_inspection():
         result = models.InspectionResult()
         result.record_id = inspection_record.id
         result.criteria_id = criteria_id
+        result.equipment_code = equipment_code_input
         result.actual_issue = request.form.get(f'actual_issue_{criteria_id}',
                                                '')
         result.root_cause = request.form.get(f'root_cause_{criteria_id}', '')

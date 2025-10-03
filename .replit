@@ -1,4 +1,4 @@
-modules = ["cpp-clang14", "web", "c-clang14", "python-3.11"]
+modules = ["cpp-clang14", "web", "c-clang14", "python-3.11", "postgresql-16"]
 [agent]
 expertMode = true
 
@@ -34,7 +34,7 @@ localPort = 5000
 externalPort = 80
 
 [[ports]]
-localPort = 36077
+localPort = 44787
 externalPort = 3000
 
 [deployment]
