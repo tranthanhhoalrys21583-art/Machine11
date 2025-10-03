@@ -958,61 +958,24 @@ def api_equipment_by_machine_type(machine_type_id):
 @app.route('/api/external-equipment/all')
 @login_required
 def api_external_equipment_all():
-    """API lấy tất cả thiết bị từ SQL Server database (ASTMB table)"""
-    import pymssql
-
+    """API lấy tất cả thiết bị từ bảng external_equipment"""
     try:
-        # Thông tin kết nối SQL Server
-        server = '192.168.20.201'
-        database = 'VPIC1_NEW'
-        username = 'sa'
-        password = 'dsc@123'
-
-        print(f"Đang kết nối SQL Server: {server}/{database}")
-
-        # Kết nối đến SQL Server database với charset UTF-8
-        conn = pymssql.connect(
-            server=server,
-            user=username,
-            password=password,
-            database=database,
-            charset='UTF-8',  # Chỉ định charset UTF-8
-            timeout=10,
-            login_timeout=10
-        )
-
-        cursor = conn.cursor(as_dict=True)
-
-        # Truy vấn dữ liệu từ bảng ASTMB: MB001 là mã máy, MB002 là tên máy
-        cursor.execute("SELECT MB001, MB002 FROM ASTMB ORDER BY MB001")
+        # Lấy dữ liệu từ bảng external_equipment
+        external_equipments = models.ExternalEquipment.query.order_by(models.ExternalEquipment.code).all()
 
         results = []
-        row_count = 0
-        for row in cursor:
-            # Xử lý encoding cho dữ liệu từ SQL Server
-            code = row['MB001'].strip() if row['MB001'] else ''
-            name = row['MB002'].strip() if row['MB002'] else ''
-
-            # Tạo ID duy nhất cho mỗi thiết bị từ SQL Server
+        for equipment in external_equipments:
             results.append({
-                'id': row_count + 1,  # ID tạm thời
-                'code': code,
-                'name': name
+                'id': equipment.id,
+                'code': equipment.code,
+                'name': equipment.name
             })
-            row_count += 1
 
-        cursor.close()
-        conn.close()
-
-        print(f"Đã tải {row_count} thiết bị từ bảng ASTMB")
+        print(f"Đã tải {len(results)} thiết bị từ bảng external_equipment")
 
         return {'success': True, 'external_equipments': results}
-    except pymssql.Error as e:
-        error_msg = f'Lỗi SQL Server: {str(e)}'
-        print(error_msg)
-        return {'success': False, 'message': error_msg}
     except Exception as e:
-        error_msg = f'Lỗi: {str(e)}'
+        error_msg = f'Lỗi khi tải dữ liệu: {str(e)}'
         print(error_msg)
         return {'success': False, 'message': error_msg}
 
@@ -1232,16 +1195,21 @@ def api_comprehensive_save():
                 if qr_path:
                     equipment.qr_code = qr_path
 
-        # Import thiết bị từ SQL Server (dữ liệu gửi lên là mã máy)
+        # Import thiết bị từ bảng external_equipment sang bảng equipment
         imported_count = 0
         updated_count = 0
-        for equipment_code in external_equipment_ids:
-            if not equipment_code:
+        for external_equipment_id in external_equipment_ids:
+            if not external_equipment_id:
                 continue
 
-            # Kiểm tra xem thiết bị đã tồn tại chưa
+            # Lấy thông tin từ bảng external_equipment
+            external_equipment = models.ExternalEquipment.query.get(external_equipment_id)
+            if not external_equipment:
+                continue
+
+            # Kiểm tra xem thiết bị đã tồn tại trong bảng equipment chưa
             existing_equipment = models.Equipment.query.filter_by(
-                code=equipment_code).first()
+                code=external_equipment.code).first()
 
             if existing_equipment:
                 # Nếu thiết bị đã tồn tại, cập nhật machine_type và maintenance_cycle
@@ -1261,55 +1229,29 @@ def api_comprehensive_save():
 
                 updated_count += 1
             else:
-                # Lấy thông tin từ SQL Server để tạo thiết bị mới
-                import pyodbc
-                try:
-                    conn_str = (
-                        f'DRIVER={{ODBC Driver 17 for SQL Server}};'
-                        f'SERVER=192.168.20.201;'
-                        f'DATABASE=VPIC1_NEW;'
-                        f'UID=sa;'
-                        f'PWD=dsc@123;'
-                        f'CHARSET=UTF8;'
-                    )
-                    conn = pyodbc.connect(conn_str, timeout=5)
-                    cursor = conn.cursor()
-                    cursor.execute("SELECT MB001, MB002 FROM ASTMB WHERE MB001 = ?", (equipment_code,))
-                    row = cursor.fetchone()
-                    cursor.close()
-                    conn.close()
+                # Tạo thiết bị mới từ dữ liệu external_equipment
+                new_equipment = models.Equipment()
+                new_equipment.code = external_equipment.code
+                new_equipment.name = external_equipment.name
+                new_equipment.machine_type_id = machine_type.id
+                new_equipment.maintenance_cycle = machine_type.maintenance_cycle
 
-                    if row:
-                        # pyodbc tự động decode UTF-8 đúng cách
-                        code = row.MB001.strip() if row.MB001 else equipment_code
-                        name = row.MB002.strip() if row.MB002 else 'Thiết bị từ SQL Server'
+                # Gán bộ phận cho thiết bị mới
+                if not current_user.is_admin():
+                    new_equipment.department_id = current_user.department_id
+                else:
+                    if machine_type.department_id:
+                        new_equipment.department_id = machine_type.department_id
 
-                        # Tạo thiết bị mới
-                        new_equipment = models.Equipment()
-                        new_equipment.code = code
-                        new_equipment.name = name
-                        new_equipment.machine_type_id = machine_type.id
-                        new_equipment.maintenance_cycle = machine_type.maintenance_cycle
+                db.session.add(new_equipment)
+                db.session.flush()
 
-                        # Gán bộ phận cho thiết bị mới
-                        if not current_user.is_admin():
-                            new_equipment.department_id = current_user.department_id
-                        else:
-                            if machine_type.department_id:
-                                new_equipment.department_id = machine_type.department_id
+                # Tạo QR code
+                qr_path = generate_qr_code(new_equipment.code, new_equipment.id)
+                if qr_path:
+                    new_equipment.qr_code = qr_path
 
-                        db.session.add(new_equipment)
-                        db.session.flush()
-
-                        # Tạo QR code
-                        qr_path = generate_qr_code(new_equipment.code, new_equipment.id)
-                        if qr_path:
-                            new_equipment.qr_code = qr_path
-
-                        imported_count += 1
-                except Exception as e:
-                    print(f"Lỗi khi import thiết bị {equipment_code}: {str(e)}")
-                    continue
+                imported_count += 1
 
         db.session.commit()
 

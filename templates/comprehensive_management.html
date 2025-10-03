@@ -131,7 +131,7 @@
                 <div class="col-md-6">
                     <button type="button" class="btn btn-info" onclick="showEquipmentModal()">
                         <i class="fas fa-search me-1"></i>
-                        Chọn thiết bị từ SQL Server
+                        Chọn thiết bị để import
                     </button>
                 </div>
             </div>
@@ -260,14 +260,14 @@
     </div>
 </div>
 
-<!-- Modal chọn thiết bị từ SQL Server -->
+<!-- Modal chọn thiết bị để import -->
 <div class="modal fade" id="equipmentModal" tabindex="-1">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <div class="modal-header bg-info text-white">
                 <h5 class="modal-title">
                     <i class="fas fa-database me-2"></i>
-                    Chọn thiết bị
+                    Chọn thiết bị để import
                 </h5>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
             </div>
@@ -392,14 +392,14 @@ function showEquipmentModal() {
     
     // Hiển thị loading state
     const tableBody = document.getElementById('externalEquipmentTableBody');
-    tableBody.innerHTML = '<tr><td colspan="3" class="text-center"><i class="fas fa-spinner fa-spin me-2"></i>Đang tải dữ liệu từ SQL Server...</td></tr>';
+    tableBody.innerHTML = '<tr><td colspan="3" class="text-center"><i class="fas fa-spinner fa-spin me-2"></i>Đang tải dữ liệu...</td></tr>';
     
-    // Load dữ liệu từ SQL Server
+    // Load dữ liệu từ bảng external_equipment
     loadAllEquipmentData();
     modal.show();
 }
 
-// Load danh sách thiết bị từ SQL Server (ASTMB)
+// Load danh sách thiết bị từ bảng external_equipment
 function loadAllEquipmentData() {
     fetch('/api/external-equipment/all')
         .then(r => r.json())
@@ -409,7 +409,7 @@ function loadAllEquipmentData() {
                 filteredExternalEquipments = allExternalEquipments;
                 displayExternalEquipmentList(filteredExternalEquipments);
                 updateSelectedEquipmentCount();
-                showToast(`Đã tải ${allExternalEquipments.length} thiết bị từ SQL Server`, 'success');
+                showToast(`Đã tải ${allExternalEquipments.length} thiết bị`, 'success');
             } else {
                 showToast('Lỗi khi tải danh sách thiết bị: ' + (data.message || 'Không rõ nguyên nhân'), 'error');
                 const tableBody = document.getElementById('externalEquipmentTableBody');
@@ -418,9 +418,9 @@ function loadAllEquipmentData() {
         })
         .catch(error => {
             console.error('Error loading equipment data:', error);
-            showToast('Lỗi kết nối SQL Server!', 'error');
+            showToast('Lỗi khi tải dữ liệu thiết bị!', 'error');
             const tableBody = document.getElementById('externalEquipmentTableBody');
-            tableBody.innerHTML = '<tr><td colspan="3" class="text-center text-danger"><i class="fas fa-exclamation-triangle me-2"></i>Lỗi kết nối SQL Server</td></tr>';
+            tableBody.innerHTML = '<tr><td colspan="3" class="text-center text-danger"><i class="fas fa-exclamation-triangle me-2"></i>Lỗi khi tải dữ liệu</td></tr>';
         });
 }
 
@@ -507,7 +507,7 @@ function toggleExistingEquipmentSelection(equipmentId, forceValue = null) {
     updateSelectedEquipmentCount();
 }
 
-// Hiển thị danh sách thiết bị từ SQL Server (ASTMB: MB001 - mã máy, MB002 - tên máy)
+// Hiển thị danh sách thiết bị từ bảng external_equipment
 function displayExternalEquipmentList(equipments) {
     const tableBody = document.getElementById('externalEquipmentTableBody');
     tableBody.innerHTML = '';
@@ -517,15 +517,15 @@ function displayExternalEquipmentList(equipments) {
         const emptyCell = document.createElement('td');
         emptyCell.colSpan = 3;
         emptyCell.className = 'text-center text-muted';
-        emptyCell.innerHTML = '<i class="fas fa-inbox me-2"></i>Không tìm thấy thiết bị nào trong SQL Server';
+        emptyCell.innerHTML = '<i class="fas fa-inbox me-2"></i>Không tìm thấy thiết bị nào';
         emptyRow.appendChild(emptyCell);
         tableBody.appendChild(emptyRow);
         return;
     }
 
-    equipments.forEach((equipment, index) => {
-        // Kiểm tra theo code thay vì ID vì dữ liệu từ SQL Server không có ID cố định
-        const isSelected = selectedEquipments.some(sel => sel.code === equipment.code && sel.is_external);
+    equipments.forEach((equipment) => {
+        // Kiểm tra theo ID
+        const isSelected = selectedEquipments.some(sel => sel.id === equipment.id && sel.is_external);
 
         const row = document.createElement('tr');
         
@@ -535,9 +535,9 @@ function displayExternalEquipmentList(equipments) {
         const checkbox = document.createElement('input');
         checkbox.type = 'checkbox';
         checkbox.className = 'external-equipment-checkbox';
-        checkbox.value = index;  // Sử dụng index làm value
+        checkbox.value = equipment.id;
         checkbox.checked = isSelected;
-        checkbox.onchange = () => toggleExternalEquipmentSelection(index);
+        checkbox.onchange = () => toggleExternalEquipmentSelection(equipment.id);
         checkboxCell.appendChild(checkbox);
         
         // Code cell
@@ -580,22 +580,23 @@ function toggleAllExternalEquipment() {
 
     checkboxes.forEach(checkbox => {
         checkbox.checked = selectAll.checked;
-        const equipmentIndex = parseInt(checkbox.value);
-        toggleExternalEquipmentSelection(equipmentIndex, selectAll.checked);
+        const equipmentId = parseInt(checkbox.value);
+        toggleExternalEquipmentSelection(equipmentId, selectAll.checked);
     });
 }
 
-// Toggle chọn thiết bị external đơn lẻ (dùng index vì không có ID cố định)
-function toggleExternalEquipmentSelection(equipmentIndex, forceValue = null) {
-    const equipment = filteredExternalEquipments[equipmentIndex];
+// Toggle chọn thiết bị external đơn lẻ
+function toggleExternalEquipmentSelection(equipmentId, forceValue = null) {
+    const equipment = filteredExternalEquipments.find(eq => eq.id === equipmentId);
     if (!equipment) return;
     
-    const existingIndex = selectedEquipments.findIndex(sel => sel.code === equipment.code && sel.is_external);
+    const existingIndex = selectedEquipments.findIndex(sel => sel.id === equipmentId && sel.is_external);
 
     const shouldSelect = forceValue !== null ? forceValue : (existingIndex < 0);
 
     if (shouldSelect && existingIndex < 0) {
         selectedEquipments.push({
+            id: equipment.id,
             code: equipment.code,
             name: equipment.name,
             is_external: true
@@ -709,7 +710,7 @@ function saveAll() {
         machine_type: machineTypeData,
         criteria: criteriaData,
         equipments: selectedEquipments.filter(eq => !eq.is_external && eq.id).map(eq => eq.id),
-        external_equipments: selectedEquipments.filter(eq => eq.is_external && eq.code).map(eq => eq.code)
+        external_equipments: selectedEquipments.filter(eq => eq.is_external && eq.id).map(eq => eq.id)
     };
 
     // Send to server
