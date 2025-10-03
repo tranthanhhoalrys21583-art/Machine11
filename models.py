@@ -84,7 +84,7 @@ class Equipment(db.Model):
     code = db.Column(db.String(50), unique=True, nullable=False)
     description = db.Column(db.Text)
     location = db.Column(db.String(100))
-    maintenance_cycle = db.Column(db.String(100,collation='SQL_Latin1_General_CP1_CI_AS'))  # Chu kỳ kiểm tra bảo dưỡng
+    maintenance_cycle = db.Column(db.String(100))  # Chu kỳ kiểm tra bảo dưỡng
     machine_group = db.Column(db.String(100))  # Nhóm máy cũ - sẽ được thay thế bởi machine_type_id
     machine_type_id = db.Column(db.Integer, db.ForeignKey('machine_type.id'), nullable=True)  # Khóa ngoại đến MachineType
     department_id = db.Column(db.Integer, db.ForeignKey('department.id'), nullable=True)  # Bộ phận quản lý thiết bị
