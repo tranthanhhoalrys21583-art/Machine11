@@ -454,26 +454,6 @@ def inspection_history():
                            end_date=end_date)
 
 
-@app.route('/inspection_results')
-@login_required
-def inspection_results():
-    """Hiển thị tất cả kết quả kiểm tra chi tiết"""
-    query = models.InspectionResult.query.join(models.InspectionRecord).join(
-        models.Equipment).join(models.InspectionCriteria)
-
-    # Lọc theo phân quyền - nếu không phải admin, chỉ hiển thị thiết bị của bộ phận
-    if not current_user.is_admin():
-        if current_user.department_id:
-            query = query.filter(
-                models.Equipment.department_id == current_user.department_id)
-        else:
-            query = query.filter(models.Equipment.id == -1)
-
-    results = query.order_by(
-        models.InspectionRecord.inspection_date.desc()).all()
-    return render_template('inspection_results.html', results=results)
-
-
 @app.route('/export_excel')
 @login_required
 def export_excel():
@@ -799,70 +779,6 @@ def export_equipment_excel(equipment_code):
         'Content-Disposition'] = f'attachment; filename=kiem_tra_{equipment.code}_{datetime.now().strftime("%Y%m%d_%H%M%S")}.xlsx'
 
     return response
-
-
-@app.route('/add_criteria', methods=['GET', 'POST'])
-@login_required
-def add_criteria():
-    """Thêm tiêu chuẩn kiểm tra mới"""
-    if request.method == 'POST':
-        try:
-            criteria = models.InspectionCriteria()
-            criteria.name = request.form.get('name', '').strip()
-            criteria.evaluation_standard = request.form.get(
-                'evaluation_standard', '').strip()
-            criteria.evaluation_method = request.form.get(
-                'evaluation_method', '').strip()
-            order_value = request.form.get('order', '0').strip()
-            criteria.order = int(order_value) if order_value else 0
-
-            if not criteria.name or not criteria.evaluation_standard or not criteria.evaluation_method:
-                flash('Vui lòng điền đầy đủ các trường bắt buộc!', 'error')
-                machine_types = models.MachineType.query.order_by(
-                    models.MachineType.name).all()
-                return render_template('add_criteria.html',
-                                       machine_types=machine_types)
-
-            # Xử lý is_global
-            is_global = request.form.get('is_global') == 'on'
-            criteria.is_global = is_global
-
-            db.session.add(criteria)
-            db.session.flush()  # Để lấy ID
-
-            # Nếu không phải global, gán machine types
-            if not is_global:
-                selected_machine_types = request.form.getlist('machine_types')
-                for mt_id in selected_machine_types:
-                    machine_type = models.MachineType.query.get(int(mt_id))
-                    if machine_type:
-                        criteria.machine_types.append(machine_type)
-
-            db.session.commit()
-            flash('Đã thêm hạng mục kiểm tra thành công!', 'success')
-            return redirect(url_for('index'))
-
-        except Exception as e:
-            db.session.rollback()
-            flash('Lỗi khi lưu dữ liệu. Vui lòng thử lại!', 'error')
-            print(f"Database error: {e}")
-
-    # GET request: hiển thị form
-    # Lọc loại máy theo phân quyền
-    machine_types_query = models.MachineType.query
-    if not current_user.is_admin():
-        if current_user.department_id:
-            machine_types_query = machine_types_query.filter(
-                db.or_(
-                    models.MachineType.department_id == current_user.department_id,
-                    models.MachineType.department_id.is_(None)
-                )
-            )
-        else:
-            machine_types_query = machine_types_query.filter(models.MachineType.department_id.is_(None))
-
-    machine_types = machine_types_query.order_by(models.MachineType.name).all()
-    return render_template('add_criteria.html', machine_types=machine_types)
 
 
 @app.route('/comprehensive_management')
@@ -1667,127 +1583,6 @@ def create_criteria_for_machine_type():
         return {'success': False, 'message': f'Lỗi khi thêm hạng mục: {str(e)}'}
 
 
-@app.route('/admin/regenerate-qr-codes')
-@admin_required
-def regenerate_all_qr_codes():
-    """Tạo lại QR code cho tất cả thiết bị - chỉ admin"""
-    try:
-        equipments = models.Equipment.query.all()
-        updated_count = 0
-
-        for equipment in equipments:
-            # Tạo lại QR code với URL đầy đủ đến trang kiểm tra
-            qr_path = generate_qr_code(equipment.code, equipment.id)
-            if qr_path:
-                equipment.qr_code = qr_path
-                updated_count += 1
-
-        db.session.commit()
-        flash(f'Đã cập nhật QR code cho {updated_count} thiết bị thành công!', 'success')
-
-    except Exception as e:
-        db.session.rollback()
-        flash(f'Lỗi khi cập nhật QR code: {str(e)}', 'error')
-
-    return redirect(url_for('index'))
-
-
-@app.route('/regenerate-qr-codes')
-@login_required
-def regenerate_qr_codes():
-    """Tạo lại QR code cho thiết bị theo phân quyền"""
-    try:
-        # Lọc thiết bị theo phân quyền
-        query = models.Equipment.query
-        if not current_user.is_admin():
-            if current_user.department_id:
-                query = query.filter_by(department_id=current_user.department_id)
-            else:
-                query = query.filter_by(id=-1)  # Không có quyền
-
-        equipments = query.all()
-        updated_count = 0
-
-        for equipment in equipments:
-            # Tạo lại QR code với URL đầy đủ đến trang kiểm tra
-            qr_path = generate_qr_code(equipment.code, equipment.id)
-            if qr_path:
-                equipment.qr_code = qr_path
-                updated_count += 1
-
-        db.session.commit()
-        flash(f'Đã cập nhật QR code cho {updated_count} thiết bị thành công!', 'success')
-
-    except Exception as e:
-        db.session.rollback()
-        flash(f'Lỗi khi cập nhật QR code: {str(e)}', 'error')
-
-    return redirect(url_for('index'))
-
-
-@app.route('/equipment_criteria/<equipment_code>')
-@login_required
-def equipment_criteria(equipment_code):
-    """Hiển thị bảng tiêu chuẩn kiểm tra cho thiết bị"""
-    equipment = models.Equipment.query.filter_by(code=equipment_code).first()
-    if not equipment:
-        flash(f'Không tìm thấy thiết bị có mã: {equipment_code}', 'error')
-        return redirect(url_for('index'))
-
-    # Kiểm tra quyền truy cập
-    if not current_user.is_admin():
-        if not current_user.department_id or equipment.department_id != current_user.department_id:
-            flash('Bạn không có quyền truy cập thiết bị này.', 'error')
-            return redirect(url_for('index'))
-
-    # Lấy bản ghi kiểm tra gần nhất cho thiết bị này
-    latest_record = models.InspectionRecord.query.filter_by(
-        equipment_id=equipment.id).order_by(
-            models.InspectionRecord.inspection_date.desc()).first()
-
-    inspection_results = []
-    if latest_record:
-        # Lấy kết quả kiểm tra từ bản ghi gần nhất
-        inspection_results = db.session.query(
-            models.InspectionResult, models.InspectionCriteria,
-            models.InspectionRecord).join(
-                models.InspectionCriteria, models.InspectionResult.criteria_id
-                == models.InspectionCriteria.id).join(
-                    models.InspectionRecord, models.InspectionResult.record_id
-                    == models.InspectionRecord.id).filter(
-                        models.InspectionResult.record_id ==
-                        latest_record.id).order_by(
-                            models.InspectionCriteria.order).all()
-
-    # Nếu chưa có kết quả kiểm tra, lấy tiêu chuẩn để hiển thị form trống
-    if not inspection_results:
-        criteria = []
-
-        # Thêm tiêu chuẩn global
-        global_criteria = models.InspectionCriteria.query.filter_by(
-            is_global=True).order_by(models.InspectionCriteria.order).all()
-        criteria.extend(global_criteria)
-
-        # Thêm tiêu chuẩn của loại máy cụ thể
-        if equipment.machine_type:
-            machine_criteria = equipment.machine_type.criteria.order_by(
-                models.InspectionCriteria.order).all()
-            criteria.extend(machine_criteria)
-
-        # Sắp xếp lại theo order
-        criteria = sorted(criteria, key=lambda c: c.order)
-
-        return render_template('equipment_criteria.html',
-                               equipment=equipment,
-                               criteria=criteria,
-                               inspection_results=[])
-
-    return render_template('equipment_criteria.html',
-                           equipment=equipment,
-                           criteria=[],
-                           inspection_results=inspection_results)
-
-
 @app.route('/equipment_details/<equipment_code>')
 @login_required
 def equipment_details(equipment_code):
@@ -1926,31 +1721,6 @@ def create_department():
         return redirect(url_for('manage_departments'))
 
     return render_template('create_department.html')
-
-
-@app.route('/admin/import-equipment')
-@admin_required
-def import_equipment():
-    """Import thiết bị từ database ngoài - chỉ admin"""
-    return render_template('import_equipment.html')
-
-
-# Thêm route manage_criteria bị thiếu
-@app.route('/manage/machine-types')
-@login_required
-def manage_machine_types():
-    """Quản lý loại máy"""
-    machine_types = models.MachineType.query.order_by(models.MachineType.name).all()
-    return render_template('manage_machine_types.html', machine_types=machine_types)
-
-
-@app.route('/manage/criteria')
-@login_required
-def manage_criteria():
-    """Quản lý hạng mục kiểm tra"""
-    machine_types = models.MachineType.query.order_by(models.MachineType.name).all()
-    criteria = models.InspectionCriteria.query.order_by(models.InspectionCriteria.order).all()
-    return render_template('manage_criteria.html', machine_types=machine_types, criteria=criteria)
 
 
 @app.route('/api/machine-types/<int:machine_type_id>', methods=['PUT'])
